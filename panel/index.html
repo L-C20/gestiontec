@@ -227,7 +227,15 @@
                 return;
             }
 
-            const datos = await respuesta.json();
+            const datos = await respuesta.json().catch(() => ({}));
+
+            // Si el servidor responde con error, se muestra su mensaje
+            // (por ejemplo, la variable que falta en Railway).
+            if (!respuesta.ok) {
+                errorSistemas.textContent = datos.error || 'No se pudo consultar el estado de los sistemas.';
+                return;
+            }
+
             grilla.replaceChildren(...datos.sistemas.map(tarjetaDe));
 
         } catch {
