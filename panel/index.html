@@ -376,6 +376,45 @@
             border-radius: 999px;
         }
 
+        .etiqueta-proxima--activa {
+            color: #065F46;
+            background: rgba(16, 185, 129, 0.16);
+        }
+
+        .formulario-tienda, .resultado-tienda {
+            margin-top: 24px;
+            background: var(--superficie);
+            border: 1px solid var(--borde);
+            border-radius: var(--radio);
+            padding: 24px;
+            box-shadow: var(--sombra);
+        }
+
+        .formulario-tienda h3, .resultado-tienda h3 { margin: 0 0 16px; color: var(--azul); }
+
+        .campos-dos {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 0 16px;
+        }
+
+        .ayuda-campo { font-size: 0.8rem; color: var(--texto-3); }
+
+        .formulario-tienda__pie { justify-content: flex-end; margin-top: 8px; }
+
+        .resultado-tienda { border-color: var(--verde); }
+
+        .clave-generada {
+            font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+            font-size: 1.1rem;
+            background: var(--superficie-alt);
+            border: 1px dashed var(--borde);
+            border-radius: 10px;
+            padding: 10px 14px;
+            word-break: break-all;
+            margin: 8px 0 12px;
+        }
+
         /* Móvil */
         @media (max-width: 800px) {
             .app { grid-template-columns: 1fr; }
@@ -477,10 +516,10 @@
 
                 <div class="crear">
                     <article class="opcion">
-                        <span class="etiqueta-proxima">Próximamente</span>
+                        <span class="etiqueta-proxima etiqueta-proxima--activa">Disponible</span>
                         <h3>Nueva tienda</h3>
                         <p>Da de alta una tienda con su dominio y su administrador, en la plataforma de tiendas.</p>
-                        <button class="boton boton--fantasma" type="button" disabled>Crear tienda</button>
+                        <button id="abrirTienda" class="boton boton--celeste" type="button">Crear tienda</button>
                     </article>
                     <article class="opcion">
                         <span class="etiqueta-proxima">Próximamente</span>
@@ -495,6 +534,54 @@
                         <button class="boton boton--fantasma" type="button" disabled>Crear academia</button>
                     </article>
                 </div>
+
+                <section id="formTienda" class="formulario-tienda" hidden>
+                    <h3>Nueva tienda</h3>
+                    <form id="formNuevaTienda" novalidate>
+                        <div class="campos-dos">
+                            <div class="campo">
+                                <label for="tNombre">Nombre de la tienda</label>
+                                <input id="tNombre" class="control" name="nombre" maxlength="120" required placeholder="Librería Central">
+                            </div>
+                            <div class="campo">
+                                <label for="tSlug">Identificador</label>
+                                <input id="tSlug" class="control" name="slug" maxlength="60" required placeholder="libreria-central">
+                                <span class="ayuda-campo">Minúsculas, números y guiones. Se completa solo desde el nombre.</span>
+                            </div>
+                            <div class="campo">
+                                <label for="tDominio">Dominio propio</label>
+                                <input id="tDominio" class="control" name="dominio" maxlength="255" placeholder="libreriacentral.com">
+                                <span class="ayuda-campo">Opcional. Sin https://</span>
+                            </div>
+                            <div class="campo">
+                                <label for="tAdminNombre">Nombre del administrador</label>
+                                <input id="tAdminNombre" class="control" name="admin_nombre" maxlength="120" placeholder="Ana Pérez">
+                            </div>
+                            <div class="campo">
+                                <label for="tAdminEmail">Email del administrador</label>
+                                <input id="tAdminEmail" class="control" name="admin_email" type="email" maxlength="160" required>
+                            </div>
+                            <div class="campo">
+                                <label for="tAdminPassword">Contraseña del administrador</label>
+                                <input id="tAdminPassword" class="control" name="admin_password" type="password" maxlength="200" autocomplete="new-password">
+                                <span class="ayuda-campo">Si la dejás vacía se genera una al azar.</span>
+                            </div>
+                        </div>
+                        <div class="acciones formulario-tienda__pie">
+                            <button id="cancelarTienda" class="boton boton--fantasma" type="button">Cancelar</button>
+                            <button id="guardarTienda" class="boton boton--celeste" type="submit">Crear tienda</button>
+                        </div>
+                        <p id="errorTienda" class="aviso" role="alert"></p>
+                    </form>
+                </section>
+
+                <section id="resultadoTienda" class="resultado-tienda" hidden>
+                    <h3 id="resultadoTitulo"></h3>
+                    <p id="resultadoEmail" class="ayuda-campo"></p>
+                    <p id="resultadoPassword" class="clave-generada"></p>
+                    <p class="ayuda-campo">Guardá la contraseña ahora. No se vuelve a mostrar.</p>
+                    <button id="cerrarResultado" class="boton boton--fantasma" type="button">Listo</button>
+                </section>
             </section>
 
         </main>
@@ -721,6 +808,105 @@
     });
 
     botonActualizar.addEventListener('click', cargarSistemas);
+
+    // ---------- CREAR TIENDA ----------
+
+    const abrirTienda = document.getElementById('abrirTienda');
+    const formTienda = document.getElementById('formTienda');
+    const formNuevaTienda = document.getElementById('formNuevaTienda');
+    const campoNombreTienda = document.getElementById('tNombre');
+    const campoSlugTienda = document.getElementById('tSlug');
+    const botonGuardarTienda = document.getElementById('guardarTienda');
+    const errorTienda = document.getElementById('errorTienda');
+    const resultadoTienda = document.getElementById('resultadoTienda');
+
+    // Pasa "Librería Central" a "libreria-central".
+    function identificadorDe(texto) {
+        return texto
+            .normalize('NFD').replace(/[̀-ͯ]/g, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '');
+    }
+
+    let slugEditadoAMano = false;
+
+    campoSlugTienda.addEventListener('input', () => { slugEditadoAMano = true; });
+    campoNombreTienda.addEventListener('input', () => {
+        if (!slugEditadoAMano) campoSlugTienda.value = identificadorDe(campoNombreTienda.value);
+    });
+
+    function cerrarFormularioTienda() {
+        formTienda.hidden = true;
+        formNuevaTienda.reset();
+        errorTienda.textContent = '';
+        slugEditadoAMano = false;
+    }
+
+    abrirTienda.addEventListener('click', () => {
+        resultadoTienda.hidden = true;
+        formTienda.hidden = false;
+        campoNombreTienda.focus();
+    });
+
+    document.getElementById('cancelarTienda').addEventListener('click', cerrarFormularioTienda);
+
+    document.getElementById('cerrarResultado').addEventListener('click', () => {
+        resultadoTienda.hidden = true;
+    });
+
+    formNuevaTienda.addEventListener('submit', async (evento) => {
+
+        evento.preventDefault();
+        errorTienda.textContent = '';
+        botonGuardarTienda.disabled = true;
+        botonGuardarTienda.textContent = 'Creando…';
+
+        const datos = Object.fromEntries(new FormData(formNuevaTienda).entries());
+
+        try {
+            const respuesta = await fetch('/api/panel/tiendas', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: 'Bearer ' + token()
+                },
+                body: JSON.stringify(datos)
+            });
+
+            const cuerpo = await respuesta.json().catch(() => ({}));
+
+            if (respuesta.status === 401) {
+                borrarToken();
+                mostrarAcceso();
+                errorAcceso.textContent = 'Tu sesión venció. Volvé a entrar.';
+                return;
+            }
+
+            if (!respuesta.ok) {
+                errorTienda.textContent = cuerpo.error || 'No se pudo crear la tienda.';
+                return;
+            }
+
+            // Éxito: se muestra el acceso del administrador una sola vez.
+            cerrarFormularioTienda();
+            document.getElementById('resultadoTitulo').textContent =
+                'Tienda creada: ' + (cuerpo.tienda?.nombre || datos.nombre);
+            document.getElementById('resultadoEmail').textContent =
+                'Administrador: ' + (cuerpo.administrador?.email || datos.admin_email);
+            document.getElementById('resultadoPassword').textContent =
+                cuerpo.administrador?.generada
+                    ? cuerpo.administrador.password
+                    : 'Contraseña: la que escribiste';
+            resultadoTienda.hidden = false;
+
+        } catch {
+            errorTienda.textContent = 'No hay conexión con el panel. Probá de nuevo.';
+        } finally {
+            botonGuardarTienda.disabled = false;
+            botonGuardarTienda.textContent = 'Crear tienda';
+        }
+    });
 
     // Al abrir: si ya hay una sesión, se muestra directo.
     if (token()) {

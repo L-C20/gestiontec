@@ -318,4 +318,68 @@ router.get('/sistemas', async (req, res) => {
 });
 
 
+// -----------------------------------------------------
+// CREAR TIENDA EN PEREGRINAR
+// El panel no habla con Peregrinar desde el navegador: esta ruta
+// valida la sesión del panel y reenvía el pedido con la clave de
+// integración, que nunca sale del servidor.
+// -----------------------------------------------------
+
+const PEREGRINAR_URL = process.env.PEREGRINAR_URL ||
+    'https://peregrinar-platform-production.up.railway.app';
+
+const CAMPOS_TIENDA = ['nombre', 'slug', 'dominio', 'admin_nombre', 'admin_email', 'admin_password'];
+
+router.post('/tiendas', async (req, res) => {
+
+    const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+
+    if (!process.env.PANEL_CLAVE || !tokenValido(token)) {
+        return res.status(401).json({ error: 'Tu sesión venció. Volvé a entrar' });
+    }
+
+    if (!process.env.PEREGRINAR_INTEGRACION_CLAVE) {
+        return res.status(503).json({
+            error: 'Falta configurar PEREGRINAR_INTEGRACION_CLAVE en Railway'
+        });
+    }
+
+    // Solo se reenvían los campos conocidos, como texto.
+    const cuerpo = {};
+    for (const campo of CAMPOS_TIENDA) {
+        const valor = req.body?.[campo];
+        if (valor !== undefined && valor !== null && valor !== '') {
+            cuerpo[campo] = String(valor).trim();
+        }
+    }
+
+    let respuesta;
+
+    try {
+        respuesta = await fetch(PEREGRINAR_URL + '/api/integracion/tiendas', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Integracion-Clave': process.env.PEREGRINAR_INTEGRACION_CLAVE
+            },
+            body: JSON.stringify(cuerpo),
+            signal: AbortSignal.timeout(15000)
+        });
+    } catch {
+        return res.status(502).json({ error: 'No se pudo conectar con la plataforma de tiendas' });
+    }
+
+    const datos = await respuesta.json().catch(() => ({}));
+
+    if (!respuesta.ok) {
+        return res.status(respuesta.status).json({
+            error: datos.error || 'La plataforma de tiendas no pudo crear la tienda'
+        });
+    }
+
+    // Lo que devuelve Peregrinar: tienda, administrador y mensaje.
+    return res.status(201).json(datos.data || datos);
+});
+
+
 module.exports = router;
