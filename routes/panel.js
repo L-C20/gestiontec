@@ -464,4 +464,111 @@ router.patch('/tiendas/:id/estado', async (req, res) => {
 });
 
 
+// -----------------------------------------------------
+// GESTIÓN DE CADA SISTEMA
+// Lee tiendas, academias y médicos con sus claves de integración.
+// Cada sistema se consulta por separado: si uno falla, los demás
+// se muestran igual y el error queda en "errores".
+// -----------------------------------------------------
+
+const ACADEMIAS_API = process.env.ACADEMIAS_API_URL || 'https://backend-production-4284.up.railway.app';
+const ACADEMIAS_LOGIN = process.env.ACADEMIAS_LOGIN_URL || 'https://frontend-production-a062.up.railway.app';
+const MEDICOS_API = process.env.MEDICOS_API_URL || 'https://gestiontec-medical.up.railway.app';
+
+async function leerSistema(base, ruta, clave) {
+
+    if (!clave) {
+        throw new Error('Falta cargar la clave de integración de este sistema en Railway');
+    }
+
+    const respuesta = await fetch(base + '/' + ruta.replace(/^\//, ''), {
+        headers: { 'X-Integracion-Clave': clave },
+        signal: AbortSignal.timeout(TIEMPO_MAXIMO_MS)
+    });
+
+    const datos = await respuesta.json().catch(() => ({}));
+
+    if (!respuesta.ok) {
+        throw new Error(datos.error || datos.mensaje || `El sistema respondió ${respuesta.status}`);
+    }
+
+    return datos;
+}
+
+function tiendasNormalizadas(datos) {
+    return (datos.data || datos || []).map(t => ({
+        id: t.id,
+        nombre: t.nombre,
+        identificador: t.slug,
+        estado: t.estado,
+        activo: t.estado === 'activo',
+        plan: t.plan,
+        dominio: t.dominio || null,
+        login_url: t.dominio ? `https://${t.dominio}/login/` : null,
+        creado_en: t.created_at || null
+    }));
+}
+
+function academiasNormalizadas(datos) {
+    return (datos.academias || []).map(a => ({
+        id: a.id,
+        nombre: a.nombre,
+        identificador: a.identificador,
+        activo: a.activo === true,
+        estado: a.activo ? 'activo' : 'inactivo',
+        login_url: ACADEMIAS_LOGIN,
+        creado_en: a.creado_en || null
+    }));
+}
+
+function medicosNormalizados(datos) {
+    return (datos.consultorios || []).map(c => ({
+        id: c.id,
+        nombre: c.nombre,
+        activo: c.activo === true,
+        estado: c.activo ? 'activo' : 'inactivo',
+        administrador: c.administrador || null,
+        usuarios: c.usuarios ?? 0,
+        pacientes: c.pacientes ?? 0,
+        turnos: c.turnos ?? 0,
+        ultimo_turno: c.ultimo_turno || null,
+        login_url: MEDICOS_API,
+        creado_en: c.creado_en || null
+    }));
+}
+
+router.get('/gestion', async (req, res) => {
+
+    const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+
+    if (!process.env.PANEL_CLAVE || !tokenValido(token)) {
+        return res.status(401).json({ error: 'Tu sesión venció. Volvé a entrar' });
+    }
+
+    const [tiendas, academias, medicos] = await Promise.allSettled([
+        leerSistema(PEREGRINAR_URL + '/api/integracion', 'tiendas', process.env.PEREGRINAR_INTEGRACION_CLAVE)
+            .then(tiendasNormalizadas),
+        leerSistema(ACADEMIAS_API + '/integracion', 'academias', process.env.ACADEMIAS_INTEGRACION_CLAVE)
+            .then(academiasNormalizadas),
+        leerSistema(MEDICOS_API + '/integracion', 'consultorios', process.env.MEDICOS_INTEGRACION_CLAVE)
+            .then(medicosNormalizados)
+    ]);
+
+    const errores = {};
+    const resultado = { tiendas: [], academias: [], medicos: [] };
+
+    const reparto = [['tiendas', tiendas], ['academias', academias], ['medicos', medicos]];
+
+    for (const [clave, resultadoSistema] of reparto) {
+        if (resultadoSistema.status === 'fulfilled') {
+            resultado[clave] = resultadoSistema.value;
+        } else {
+            errores[clave] = resultadoSistema.reason?.message || 'No se pudo leer este sistema';
+        }
+    }
+
+    return res.json({ ...resultado, errores });
+});
+
+
 module.exports = router;
