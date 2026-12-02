@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Panel · GESTIONTEC</title>
+    <style>
+        :root {
+            --fondo: #f5f6fa;
+            --tarjeta: #ffffff;
+            --texto: #1e2330;
+            --suave: #6b7280;
+            --borde: #e3e6ee;
+            --primario: #3b4bdb;
+            --verde: #15803d;
+            --rojo: #b91c1c;
+            --gris: #6b7280;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root:not([data-theme="light"]) {
+                --fondo: #0f1220;
+                --tarjeta: #171b2e;
+                --texto: #e8eaf3;
+                --suave: #9aa1b5;
+                --borde: #262c44;
+            }
+        }
+        :root[data-theme="dark"] {
+            --fondo: #0f1220;
+            --tarjeta: #171b2e;
+            --texto: #e8eaf3;
+            --suave: #9aa1b5;
+            --borde: #262c44;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: var(--fondo);
+            color: var(--texto);
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            min-height: 100vh;
+        }
+        main { max-width: 960px; margin: 0 auto; padding: 32px 16px; }
+        h1 { font-size: 1.5rem; margin: 0 0 4px; }
+        .ayuda { color: var(--suave); margin: 0 0 24px; }
+        .tarjeta {
+            background: var(--tarjeta);
+            border: 1px solid var(--borde);
+            border-radius: 12px;
+            padding: 20px;
+        }
+        .login { max-width: 360px; margin: 10vh auto 0; }
+        label { display: block; font-size: 0.9rem; margin-bottom: 6px; }
+        input {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid var(--borde);
+            border-radius: 8px;
+            background: var(--fondo);
+            color: var(--texto);
+            font-size: 1rem;
+        }
+        button {
+            margin-top: 14px;
+            width: 100%;
+            padding: 10px 14px;
+            border: 0;
+            border-radius: 8px;
+            background: var(--primario);
+            color: #fff;
+            font-size: 1rem;
+            cursor: pointer;
+        }
+        button:disabled { opacity: 0.6; cursor: default; }
+        .error { color: var(--rojo); min-height: 1.2em; margin: 10px 0 0; font-size: 0.9rem; }
+        .grilla {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 16px;
+        }
+        .sistema { display: flex; flex-direction: column; gap: 10px; }
+        .sistema__nombre { font-weight: 600; font-size: 1.1rem; }
+        .sistema__desc { color: var(--suave); font-size: 0.9rem; margin: 0; }
+        .estado { font-size: 0.85rem; font-weight: 600; }
+        .estado--en_linea { color: var(--verde); }
+        .estado--caido { color: var(--rojo); }
+        .estado--sin_configurar { color: var(--gris); }
+        .acciones { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+        .enlace {
+            display: inline-block;
+            padding: 8px 14px;
+            border-radius: 8px;
+            background: var(--primario);
+            color: #fff;
+            text-decoration: none;
+            font-size: 0.95rem;
+        }
+        .enlace--off { background: var(--borde); color: var(--suave); pointer-events: none; }
+        .cabecera { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+        .salir { background: transparent; color: var(--suave); border: 1px solid var(--borde); width: auto; margin: 0; padding: 8px 14px; }
+        .actualizar { margin-top: 16px; width: auto; background: transparent; color: var(--primario); border: 1px solid var(--borde); }
+        [hidden] { display: none !important; }
+    </style>
+</head>
+<body>
+<main>
+
+    <section id="login" class="login tarjeta" hidden>
+        <h1>Panel</h1>
+        <p class="ayuda">Entrá con la clave del panel de GESTIONTEC.</p>
+        <form id="formulario" novalidate>
+            <label for="clave">Clave</label>
+            <input id="clave" type="password" autocomplete="current-password" required>
+            <button id="entrar" type="submit">Entrar</button>
+            <p id="errorLogin" class="error" role="alert"></p>
+        </form>
+    </section>
+
+    <section id="contenido" hidden>
+        <div class="cabecera">
+            <div>
+                <h1>Sistemas</h1>
+                <p class="ayuda">Entrá a cada sistema y mirá si está en línea.</p>
+            </div>
+            <button id="salir" class="salir" type="button">Salir</button>
+        </div>
+
+        <div id="grilla" class="grilla"></div>
+
+        <button id="actualizar" class="actualizar" type="button">Actualizar estado</button>
+        <p id="errorSistemas" class="error" role="alert"></p>
+    </section>
+
+</main>
+
+<script>
+(function () {
+
+    const CLAVE_TOKEN = 'panel_token';
+
+    const login = document.getElementById('login');
+    const contenido = document.getElementById('contenido');
+    const formulario = document.getElementById('formulario');
+    const campoClave = document.getElementById('clave');
+    const botonEntrar = document.getElementById('entrar');
+    const errorLogin = document.getElementById('errorLogin');
+    const grilla = document.getElementById('grilla');
+    const errorSistemas = document.getElementById('errorSistemas');
+    const botonActualizar = document.getElementById('actualizar');
+
+    const ETIQUETAS = {
+        en_linea: 'En línea',
+        caido: 'Caído',
+        sin_configurar: 'Sin configurar'
+    };
+
+    function token() {
+        try { return sessionStorage.getItem(CLAVE_TOKEN); } catch { return null; }
+    }
+
+    function guardarToken(valor) {
+        try { sessionStorage.setItem(CLAVE_TOKEN, valor); } catch { /* sin almacenamiento */ }
+    }
+
+    function borrarToken() {
+        try { sessionStorage.removeItem(CLAVE_TOKEN); } catch { /* sin almacenamiento */ }
+    }
+
+    function mostrar(seccion) {
+        login.hidden = seccion !== 'login';
+        contenido.hidden = seccion !== 'contenido';
+    }
+
+    // Todo el texto se escribe con textContent: nada de innerHTML.
+    function tarjetaDe(sistema) {
+
+        const tarjeta = document.createElement('div');
+        tarjeta.className = 'tarjeta sistema';
+
+        const nombre = document.createElement('div');
+        nombre.className = 'sistema__nombre';
+        nombre.textContent = sistema.nombre;
+
+        const descripcion = document.createElement('p');
+        descripcion.className = 'sistema__desc';
+        descripcion.textContent = sistema.descripcion;
+
+        const estado = document.createElement('div');
+        estado.className = 'estado estado--' + sistema.estado;
+        estado.textContent = ETIQUETAS[sistema.estado] || sistema.estado;
+        if (sistema.tiempo_ms != null) {
+            estado.textContent += ' · ' + sistema.tiempo_ms + ' ms';
+        }
+
+        const acciones = document.createElement('div');
+        acciones.className = 'acciones';
+
+        const enlace = document.createElement('a');
+        enlace.className = 'enlace' + (sistema.url ? '' : ' enlace--off');
+        enlace.textContent = 'Entrar';
+        if (sistema.url) {
+            enlace.href = sistema.url;
+            enlace.target = '_blank';
+            enlace.rel = 'noopener';
+        }
+
+        acciones.append(enlace);
+        tarjeta.append(nombre, descripcion, estado, acciones);
+        return tarjeta;
+    }
+
+    async function cargarSistemas() {
+
+        errorSistemas.textContent = '';
+        botonActualizar.disabled = true;
+
+        try {
+            const respuesta = await fetch('/api/panel/sistemas', {
+                headers: { Authorization: 'Bearer ' + token() }
+            });
+
+            if (respuesta.status === 401) {
+                borrarToken();
+                mostrar('login');
+                errorLogin.textContent = 'Tu sesión venció. Volvé a entrar.';
+                return;
+            }
+
+            const datos = await respuesta.json();
+            grilla.replaceChildren(...datos.sistemas.map(tarjetaDe));
+
+        } catch {
+            errorSistemas.textContent = 'No se pudo consultar el estado de los sistemas.';
+        } finally {
+            botonActualizar.disabled = false;
+        }
+    }
+
+    formulario.addEventListener('submit', async (evento) => {
+
+        evento.preventDefault();
+        errorLogin.textContent = '';
+        botonEntrar.disabled = true;
+
+        try {
+            const respuesta = await fetch('/api/panel/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ clave: campoClave.value })
+            });
+
+            const datos = await respuesta.json().catch(() => ({}));
+
+            if (!respuesta.ok) {
+                errorLogin.textContent = datos.error || 'No se pudo entrar.';
+                return;
+            }
+
+            guardarToken(datos.token);
+            campoClave.value = '';
+            mostrar('contenido');
+            cargarSistemas();
+
+        } catch {
+            errorLogin.textContent = 'No hay conexión. Probá de nuevo.';
+        } finally {
+            botonEntrar.disabled = false;
+        }
+    });
+
+    document.getElementById('salir').addEventListener('click', () => {
+        borrarToken();
+        mostrar('login');
+    });
+
+    botonActualizar.addEventListener('click', cargarSistemas);
+
+    // Al abrir: si ya hay una sesión vigente, se muestra directo.
+    if (token()) {
+        mostrar('contenido');
+        cargarSistemas();
+    } else {
+        mostrar('login');
+        campoClave.focus();
+    }
+
+})();
+</script>
+</body>
+</html>
