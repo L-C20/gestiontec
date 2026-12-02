@@ -475,6 +475,10 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>
                     <span>Sistemas</span>
                 </button>
+                <button class="menu__item" data-vista="tiendas" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16v11H4z"/><path d="M3 9l2-5h14l2 5"/><path d="M9 20v-6h6v6"/></svg>
+                    <span>Tiendas</span>
+                </button>
                 <button class="menu__item" data-vista="crear" type="button">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
                     <span>Crear</span>
@@ -503,6 +507,22 @@
 
                 <div class="resumen" id="resumen"></div>
                 <div id="grilla" class="grilla"></div>
+            </section>
+
+            <!-- TIENDAS -->
+            <section id="vista-tiendas" hidden>
+                <div class="encabezado">
+                    <div>
+                        <h2>Tiendas</h2>
+                        <p>Todas las tiendas de la plataforma. Desde acá las das de baja o las activás.</p>
+                    </div>
+                    <div class="acciones">
+                        <button id="actualizarTiendas" class="boton boton--fantasma" type="button">Actualizar</button>
+                    </div>
+                </div>
+
+                <p id="errorTiendas" class="error-global" hidden></p>
+                <div id="listaTiendas" class="grilla"></div>
             </section>
 
             <!-- CREAR -->
@@ -757,7 +777,10 @@
 
     function mostrarVista(vista) {
         document.getElementById('vista-sistemas').hidden = vista !== 'sistemas';
+        document.getElementById('vista-tiendas').hidden = vista !== 'tiendas';
         document.getElementById('vista-crear').hidden = vista !== 'crear';
+
+        if (vista === 'tiendas') cargarTiendas();
 
         document.querySelectorAll('.menu__item').forEach(boton => {
             if (boton.dataset.vista === vista) boton.setAttribute('aria-current', 'page');
@@ -808,6 +831,135 @@
     });
 
     botonActualizar.addEventListener('click', cargarSistemas);
+
+    // ---------- LISTA Y ESTADO DE TIENDAS ----------
+
+    const listaTiendas = document.getElementById('listaTiendas');
+    const errorTiendas = document.getElementById('errorTiendas');
+    const botonActualizarTiendas = document.getElementById('actualizarTiendas');
+
+    const ETIQUETAS_TIENDA = { activo: 'Activa', suspendido: 'Suspendida', inactivo: 'Dada de baja' };
+
+    function tarjetaTienda(tienda) {
+
+        const tarjeta = elemento('article', 'tarjeta');
+
+        const cabecera = elemento('div', 'tarjeta__cabecera');
+        const icono = elemento('div', 'tarjeta__icono');
+        icono.innerHTML = ICONO_SISTEMA;
+        const estado = elemento('span', 'estado estado--' + (tienda.estado === 'activo' ? 'en_linea' : 'caido'),
+            ETIQUETAS_TIENDA[tienda.estado] || tienda.estado);
+        cabecera.append(icono, estado);
+
+        tarjeta.append(
+            cabecera,
+            elemento('div', 'tarjeta__nombre', tienda.nombre),
+            elemento('div', 'tarjeta__url', tienda.dominio || 'Sin dominio propio'),
+            elemento('p', 'tarjeta__url', 'Identificador: ' + tienda.slug + ' · Plan: ' + tienda.plan)
+        );
+
+        const pie = elemento('div', 'tarjeta__pie');
+        const activa = tienda.estado === 'activo';
+        const boton = elemento('button', 'boton ' + (activa ? 'boton--fantasma' : 'boton--celeste'),
+            activa ? 'Dar de baja' : 'Activar');
+        boton.type = 'button';
+        boton.addEventListener('click', () => cambiarEstadoTienda(tienda, activa ? 'inactivo' : 'activo', boton));
+        pie.append(elemento('span', null, ''), boton);
+        tarjeta.append(pie);
+
+        return tarjeta;
+    }
+
+    async function cargarTiendas() {
+
+        errorTiendas.hidden = true;
+        botonActualizarTiendas.disabled = true;
+
+        try {
+            const respuesta = await fetch('/api/panel/tiendas', {
+                headers: { Authorization: 'Bearer ' + token() }
+            });
+
+            if (respuesta.status === 401) {
+                borrarToken();
+                mostrarAcceso();
+                errorAcceso.textContent = 'Tu sesión venció. Volvé a entrar.';
+                return;
+            }
+
+            const datos = await respuesta.json().catch(() => ({}));
+
+            if (!respuesta.ok) {
+                errorTiendas.textContent = datos.error || 'No se pudieron cargar las tiendas.';
+                errorTiendas.hidden = false;
+                return;
+            }
+
+            if (!Array.isArray(datos) || datos.length === 0) {
+                listaTiendas.replaceChildren(elemento('div', 'vacio'));
+                listaTiendas.firstChild.append(
+                    elemento('h3', null, 'No hay tiendas todavía'),
+                    elemento('p', null, 'Creá la primera desde la sección Crear.')
+                );
+                return;
+            }
+
+            listaTiendas.replaceChildren(...datos.map(tarjetaTienda));
+
+        } catch {
+            errorTiendas.textContent = 'No se pudieron cargar las tiendas.';
+            errorTiendas.hidden = false;
+        } finally {
+            botonActualizarTiendas.disabled = false;
+        }
+    }
+
+    async function cambiarEstadoTienda(tienda, estado, boton) {
+
+        const pregunta = estado === 'inactivo'
+            ? `¿Dar de baja "${tienda.nombre}"? Su tienda pública deja de atender. No se borran sus datos.`
+            : `¿Activar "${tienda.nombre}" de nuevo?`;
+
+        if (!window.confirm(pregunta)) return;
+
+        boton.disabled = true;
+
+        try {
+            const respuesta = await fetch(`/api/panel/tiendas/${encodeURIComponent(tienda.id)}/estado`, {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: 'Bearer ' + token()
+                },
+                body: JSON.stringify({ estado })
+            });
+
+            const datos = await respuesta.json().catch(() => ({}));
+
+            if (respuesta.status === 401) {
+                borrarToken();
+                mostrarAcceso();
+                errorAcceso.textContent = 'Tu sesión venció. Volvé a entrar.';
+                return;
+            }
+
+            if (!respuesta.ok) {
+                errorTiendas.textContent = datos.error || 'No se pudo cambiar el estado.';
+                errorTiendas.hidden = false;
+                return;
+            }
+
+            await cargarTiendas();
+
+        } catch {
+            errorTiendas.textContent = 'No hay conexión. Probá de nuevo.';
+            errorTiendas.hidden = false;
+        } finally {
+            boton.disabled = false;
+        }
+    }
+
+    botonActualizarTiendas.addEventListener('click', cargarTiendas);
 
     // ---------- CREAR TIENDA ----------
 

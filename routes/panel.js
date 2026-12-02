@@ -382,4 +382,86 @@ router.post('/tiendas', async (req, res) => {
 });
 
 
+// -----------------------------------------------------
+// LISTAR Y CAMBIAR EL ESTADO DE LAS TIENDAS
+// Mismo reenvío que la creación: sesión del panel afuera, clave
+// de integración adentro.
+// -----------------------------------------------------
+
+function sesionVigente(req, res) {
+
+    const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+
+    if (!process.env.PANEL_CLAVE || !tokenValido(token)) {
+        res.status(401).json({ error: 'Tu sesión venció. Volvé a entrar' });
+        return false;
+    }
+
+    if (!process.env.PEREGRINAR_INTEGRACION_CLAVE) {
+        res.status(503).json({
+            error: 'Falta configurar PEREGRINAR_INTEGRACION_CLAVE en Railway'
+        });
+        return false;
+    }
+
+    return true;
+}
+
+
+async function reenviarAPeregrinar(res, metodo, ruta, cuerpo = null) {
+
+    let respuesta;
+
+    try {
+        respuesta = await fetch(PEREGRINAR_URL + '/api/integracion' + ruta, {
+            method: metodo,
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Integracion-Clave': process.env.PEREGRINAR_INTEGRACION_CLAVE
+            },
+            body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+            signal: AbortSignal.timeout(15000)
+        });
+    } catch {
+        return res.status(502).json({ error: 'No se pudo conectar con la plataforma de tiendas' });
+    }
+
+    const datos = await respuesta.json().catch(() => ({}));
+
+    if (!respuesta.ok) {
+        return res.status(respuesta.status).json({
+            error: datos.error || 'La plataforma de tiendas no respondió bien'
+        });
+    }
+
+    return res.json(datos.data ?? datos);
+}
+
+
+router.get('/tiendas', async (req, res) => {
+    if (!sesionVigente(req, res)) return;
+    return reenviarAPeregrinar(res, 'GET', '/tiendas');
+});
+
+
+router.patch('/tiendas/:id/estado', async (req, res) => {
+
+    if (!sesionVigente(req, res)) return;
+
+    const id = String(req.params.id || '');
+    const estado = String(req.body?.estado || '');
+
+    // Solo se reenvía un id con formato UUID y un estado conocido.
+    if (!/^[0-9a-f-]{36}$/i.test(id)) {
+        return res.status(400).json({ error: 'Tienda inválida' });
+    }
+
+    if (!['activo', 'suspendido', 'inactivo'].includes(estado)) {
+        return res.status(400).json({ error: 'Elegí un estado válido' });
+    }
+
+    return reenviarAPeregrinar(res, 'PATCH', `/tiendas/${id}/estado`, { estado });
+});
+
+
 module.exports = router;
