@@ -326,7 +326,7 @@ router.get('/sistemas', async (req, res) => {
 // -----------------------------------------------------
 
 const PEREGRINAR_URL = process.env.PEREGRINAR_URL ||
-    'https://peregrinar-platform-production.up.railway.app';
+    'https://gestiontec-tiendas.up.railway.app';
 
 const CAMPOS_TIENDA = ['nombre', 'slug', 'dominio', 'admin_nombre', 'admin_email', 'admin_password'];
 
@@ -504,7 +504,11 @@ function tiendasNormalizadas(datos) {
         activo: t.estado === 'activo',
         plan: t.plan,
         dominio: t.dominio || null,
-        login_url: t.dominio ? `https://${t.dominio}/login/` : null,
+        // Con dominio propio, el login es de ese dominio. Sin dominio,
+        // el link de la plataforma con la tienda elegida.
+        login_url: t.dominio
+            ? `https://${t.dominio}/login/`
+            : `${PEREGRINAR_URL}/login/?tienda=${encodeURIComponent(t.slug)}`,
         creado_en: t.created_at || null
     }));
 }
